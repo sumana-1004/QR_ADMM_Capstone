@@ -18,68 +18,58 @@ def generate_sparse_data(
     Mathematical model:
         b = A @ x_true + noise
 
-    The design matrix is generated using SVD:
+    Matrix construction:
         A = U @ Sigma @ V.T
 
-    This allows us to control the condition number.
+    Supports both:
+        n_samples >= n_features (overdetermined)
+        n_samples < n_features (underdetermined)
     """
 
-    # Validate dimensions
-    if n_samples < n_features:
-        raise ValueError(
-            "This initial QR implementation requires "
-            "n_samples >= n_features."
-        )
+    # STEP 1: Validate inputs
+
+    if n_samples < 2:
+        raise ValueError("n_samples must be at least 2.")
+
+    if n_features < 1:
+        raise ValueError("n_features must be positive.")
 
     if not 1 <= n_nonzero <= n_features:
         raise ValueError("Invalid sparsity level.")
 
-    if condition_number < 1:
-        raise ValueError(
-            "Condition number must be greater than or equal to 1."
-        )
+    if not np.isfinite(condition_number) or condition_number < 1:
+        raise ValueError("condition_number must be finite and >= 1.")
 
-    if noise_std < 0:
-        raise ValueError("Noise standard deviation cannot be negative.")
+    if not np.isfinite(noise_std) or noise_std < 0:
+        raise ValueError("noise_std must be finite and non-negative.")
 
     rng = np.random.default_rng(random_state)
 
-    # ------------------------------------------------
-    # STEP 1: Generate orthonormal matrices U and V
-    # ------------------------------------------------
+    # STEP 2: Determine the number of nonzero singular values
 
-    U_random = rng.standard_normal(
-        (n_samples, n_features)
-    )
+    r = min(n_samples, n_features)
 
-    V_random = rng.standard_normal(
-        (n_features, n_features)
-    )
+    # STEP 3: Generate orthonormal matrices
+
+    U_random = rng.standard_normal((n_samples, r))
+    V_random = rng.standard_normal((n_features, r))
 
     U, _ = np.linalg.qr(U_random, mode="reduced")
-    V, _ = np.linalg.qr(V_random)
+    V, _ = np.linalg.qr(V_random, mode="reduced")
 
-    # ------------------------------------------------
-    # STEP 2: Construct controlled singular values
-    # ------------------------------------------------
+    # STEP 4: Construct controlled singular values
 
     singular_values = np.geomspace(
         1.0,
         1.0 / condition_number,
-        n_features
+        r
     )
 
-    Sigma = np.diag(singular_values)
+    # STEP 5: Construct design matrix
 
-    # ------------------------------------------------
-    # STEP 3: Construct design matrix A
-    # ------------------------------------------------
+    A = (U * singular_values) @ V.T
 
-    A = U @ Sigma @ V.T
-
-    # ------------------------------------------------
-    # STEP 4: Generate sparse true coefficients
-    # ------------------------------------------------
+    # STEP 6: Generate sparse ground-truth coefficients
 
     x_true = np.zeros(n_features)
 
@@ -95,9 +85,7 @@ def generate_sparse_data(
         size=n_nonzero
     )
 
-    # ------------------------------------------------
-    # STEP 5: Generate Gaussian noise
-    # ------------------------------------------------
+    # STEP 7: Generate Gaussian noise
 
     noise = rng.normal(
         loc=0.0,
@@ -105,18 +93,12 @@ def generate_sparse_data(
         size=n_samples
     )
 
-    # ------------------------------------------------
-    # STEP 6: Generate response vector
-    # ------------------------------------------------
+    # STEP 8: Generate response vector
 
     b = A @ x_true + noise
 
     return A, b, x_true, important_indices
 
-
-# ====================================================
-# MAIN EXECUTION
-# ====================================================
 
 if __name__ == "__main__":
 
@@ -131,7 +113,8 @@ if __name__ == "__main__":
         random_state=42
     )
 
-    # Split observations for later prediction evaluation
+    # Split observations into training and testing sets
+
     A_train, A_test, b_train, b_test = train_test_split(
         A,
         b,
@@ -139,7 +122,29 @@ if __name__ == "__main__":
         random_state=42
     )
 
-    # Save generated dataset
+    # Calculate actual condition numbers
+
+    full_singular_values = np.linalg.svd(
+        A, compute_uv=False
+    )
+
+    train_singular_values = np.linalg.svd(
+        A_train, compute_uv=False
+    )
+
+    full_condition = (
+        full_singular_values[0] / full_singular_values[-1]
+    )
+
+    # Effective condition number uses nonzero singular values.
+    train_rank = np.linalg.matrix_rank(A_train)
+
+    effective_train_condition = (
+        train_singular_values[0] / train_singular_values[train_rank - 1]
+    )
+
+    # Save dataset
+
     output_folder = Path("data")
     output_folder.mkdir(exist_ok=True)
 
@@ -152,41 +157,30 @@ if __name__ == "__main__":
         A_train=A_train,
         A_test=A_test,
         b_train=b_train,
-        b_test=b_test
+        b_test=b_test,
+        requested_condition_number=100,
+        actual_full_condition_number=full_condition,
+        actual_train_effective_condition_number=effective_train_condition
     )
 
-    # ------------------------------------------------
-    # VERIFY THE MATHEMATICAL PROPERTIES
-    # ------------------------------------------------
-
-    actual_condition_number = np.linalg.cond(A)
+    # Display verification results
 
     print("DATASET GENERATED SUCCESSFULLY")
     print("--------------------------------")
 
-    print("Design matrix shape:", A.shape)
-    print("Response vector shape:", b.shape)
-
-    print(
-        "Number of true nonzero coefficients:",
-        np.count_nonzero(x_true)
-    )
-
-    print(
-        "Requested condition number:",
-        100
-    )
-
-    print(
-        "Actual condition number:",
-        actual_condition_number
-    )
-
-    print("Matrix rank:", np.linalg.matrix_rank(A))
-
+    print("Full matrix shape:", A.shape)
     print("Training matrix shape:", A_train.shape)
     print("Testing matrix shape:", A_test.shape)
 
-    print(
-        "\nDataset saved at data/sparse_dataset.npz"
-    )
+    print("Number of true nonzero coefficients:",
+          np.count_nonzero(x_true))
+
+    print("Matrix rank:", np.linalg.matrix_rank(A))
+    print("Training matrix rank:", train_rank)
+
+    print("Requested condition number:", 100)
+    print("Actual full condition number:", full_condition)
+    print("Training effective condition number:",
+          effective_train_condition)
+
+    print("\nDataset saved at data/sparse_dataset.npz")

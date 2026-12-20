@@ -189,6 +189,16 @@ if __name__ == "__main__":
     result = qr_preconditioned_lsqr(A, b)
 
     x_est = result["solution"]
+    # Calculate testing prediction error
+
+    A_test = data["A_test"]
+    b_test = data["b_test"]
+
+    test_prediction = A_test @ x_est
+
+    test_mse = np.mean(
+    (b_test - test_prediction) ** 2
+    )
 
     coefficient_error = (
         np.linalg.norm(x_est - x_true)
@@ -216,6 +226,11 @@ if __name__ == "__main__":
     print(
         "Stopping code:",
         result["stopping_code"]
+    )
+
+    print(
+    "Testing MSE:",
+    test_mse
     )
 
     print(

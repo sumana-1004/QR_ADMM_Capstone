@@ -1,2 +1,24 @@
+# macOS
 .DS_Store
+
+# Python virtual environments
 venv/
+.venv/
+
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Generated datasets and experiment outputs
+data/generated/
+experiments/results/
+results/
+plots/
+
+# Logs
+logs/
+*.log
